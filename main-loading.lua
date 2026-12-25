@@ -1,5 +1,5 @@
 -- animation-loading/main.lua
--- Reusable loading animation module for the FPS Boost UI.
+-- Throttled, cleanup-safe loading animation module for the FPS Boost UI.
 
 local RunService = game:GetService("RunService")
 local Animation = {}
@@ -12,18 +12,21 @@ function Animation.Play(parent, options)
     local loadingText = options.LoadingText or "Loading"
     local white = options.Color or Color3.fromRGB(240, 240, 240)
     local gray = Color3.fromRGB(110, 110, 110)
-    local alive, elapsed = true, 0
+    local frameInterval = 1 / 30
+    local alive, elapsed, accumulator = true, 0, 0
     local connection
 
     local function new(className, parentObject, properties)
         local object = Instance.new(className)
-        for key, value in pairs(properties or {}) do object[key] = value end
+        for key, value in pairs(properties or {}) do
+            object[key] = value
+        end
         object.Parent = parentObject
         return object
     end
 
     local function round(object)
-        new("UICorner", object, {CornerRadius = UDim.new(1, 0)})
+        new("UICorner", object, { CornerRadius = UDim.new(1, 0) })
     end
 
     local overlay = new("TextButton", parent, {
@@ -51,7 +54,7 @@ function Animation.Play(parent, options)
     end
 
     local rings, dots = {}, {}
-    for i, size in ipairs({140, 112}) do
+    for i, size in ipairs({ 140, 112 }) do
         local ring = centered(-40, size, size)
         ring.BackgroundTransparency = 1
         round(ring)
@@ -72,14 +75,16 @@ function Animation.Play(parent, options)
 
     local holder = centered(-40, 76, 76)
     holder.BackgroundTransparency = 1
-    local icon = new("ImageLabel", holder, {
+    new("ImageLabel", holder, {
         BackgroundTransparency = 1,
         Size = UDim2.fromScale(1, 1),
         Image = options.Icon or "rbxassetid://15274979310",
         ScaleType = Enum.ScaleType.Fit,
         ZIndex = 52,
     })
-    local pulse = new("UIScale", holder, {Scale = 1})
+    new("UIScale", holder, { Scale = 1 })
+
+    local pulse = holder:FindFirstChildOfClass("UIScale")
 
     local message = new("TextLabel", overlay, {
         AnchorPoint = Vector2.new(0.5, 0.5),
@@ -104,23 +109,41 @@ function Animation.Play(parent, options)
     round(fill)
 
     local controller = {}
-    function controller:Stop()
-        if not alive then return end
-        alive = false
-        if connection then connection:Disconnect(); connection = nil end
-        if overlay.Parent then overlay:Destroy() end
-    end
     controller.GUI = overlay
 
-    connection = RunService.RenderStepped:Connect(function(dt)
+    function controller:Stop()
+        if not alive then
+            return
+        end
+        alive = false
+        if connection then
+            connection:Disconnect()
+            connection = nil
+        end
+        if overlay.Parent then
+            overlay:Destroy()
+        end
+    end
+
+    connection = RunService.Heartbeat:Connect(function(dt)
         if not alive or not overlay.Parent then
             controller:Stop()
             return
         end
 
-        elapsed += dt
+        accumulator += dt
+        if accumulator < frameInterval then
+            return
+        end
+
+        -- Carry accumulated time forward so throttling does not slow the timer.
+        local step = accumulator
+        accumulator = 0
+        elapsed += step
+
         local progress = math.clamp(elapsed / duration, 0, 1)
         local eased = 1 - (1 - progress) ^ 3
+
         rings[1].Rotation = elapsed * 260 % 360
         rings[2].Rotation = -elapsed * 380 % 360
 
@@ -139,7 +162,14 @@ function Animation.Play(parent, options)
 
         if progress >= 1 then
             controller:Stop()
-            if options.OnComplete then task.spawn(options.OnComplete) end
+            if type(options.OnComplete) == "function" then
+                task.spawn(function()
+                    local ok, err = pcall(options.OnComplete)
+                    if not ok then
+                        warn("[LoadingAnimation] OnComplete failed: " .. tostring(err))
+                    end
+                end)
+            end
         end
     end)
 
