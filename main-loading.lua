@@ -1,5 +1,5 @@
--- animation-loading/main.lua
--- Throttled, cleanup-safe loading animation module for the FPS Boost UI.
+-- Reusable, throttled loading animation for the FPS Boost UI.
+-- Updates visuals at 30 Hz instead of writing UI properties every rendered frame.
 
 local RunService = game:GetService("RunService")
 local Animation = {}
@@ -10,23 +10,20 @@ function Animation.Play(parent, options)
 
     local duration = math.max(tonumber(options.Duration) or 2.4, 0.1)
     local loadingText = options.LoadingText or "Loading"
-    local white = options.Color or Color3.fromRGB(240, 240, 240)
-    local gray = Color3.fromRGB(110, 110, 110)
-    local frameInterval = 1 / 30
+    local white = options.Color or Color3.fromRGB(0, 225, 225)
+    local gray = Color3.fromRGB(110, 130, 145)
     local alive, elapsed, accumulator = true, 0, 0
     local connection
 
     local function new(className, parentObject, properties)
         local object = Instance.new(className)
-        for key, value in pairs(properties or {}) do
-            object[key] = value
-        end
+        for key, value in pairs(properties or {}) do object[key] = value end
         object.Parent = parentObject
         return object
     end
 
     local function round(object)
-        new("UICorner", object, { CornerRadius = UDim.new(1, 0) })
+        new("UICorner", object, {CornerRadius = UDim.new(1, 0)})
     end
 
     local overlay = new("TextButton", parent, {
@@ -36,7 +33,7 @@ function Animation.Play(parent, options)
         Text = "",
         AutoButtonColor = false,
         BorderSizePixel = 0,
-        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(5, 8, 13),
         BackgroundTransparency = 0,
         ZIndex = 50,
     })
@@ -54,7 +51,7 @@ function Animation.Play(parent, options)
     end
 
     local rings, dots = {}, {}
-    for i, size in ipairs({ 140, 112 }) do
+    for i, size in ipairs({140, 112}) do
         local ring = centered(-40, size, size)
         ring.BackgroundTransparency = 1
         round(ring)
@@ -82,10 +79,8 @@ function Animation.Play(parent, options)
         ScaleType = Enum.ScaleType.Fit,
         ZIndex = 52,
     })
-    new("UIScale", holder, { Scale = 1 })
 
-    local pulse = holder:FindFirstChildOfClass("UIScale")
-
+    local pulse = new("UIScale", holder, {Scale = 1})
     local message = new("TextLabel", overlay, {
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.new(0.5, 0, 0.5, 60),
@@ -99,7 +94,7 @@ function Animation.Play(parent, options)
         ZIndex = 52,
     })
 
-    local track = centered(92, 220, 8, Color3.fromRGB(55, 55, 55))
+    local track = centered(92, 220, 8, Color3.fromRGB(35, 48, 60))
     round(track)
     local fill = new("Frame", track, {
         Size = UDim2.fromScale(0, 1),
@@ -108,21 +103,16 @@ function Animation.Play(parent, options)
     })
     round(fill)
 
-    local controller = {}
-    controller.GUI = overlay
+    local controller = {GUI = overlay}
 
     function controller:Stop()
-        if not alive then
-            return
-        end
+        if not alive then return end
         alive = false
         if connection then
             connection:Disconnect()
             connection = nil
         end
-        if overlay.Parent then
-            overlay:Destroy()
-        end
+        if overlay.Parent then overlay:Destroy() end
     end
 
     connection = RunService.Heartbeat:Connect(function(dt)
@@ -131,15 +121,11 @@ function Animation.Play(parent, options)
             return
         end
 
-        accumulator += dt
-        if accumulator < frameInterval then
-            return
-        end
-
-        -- Carry accumulated time forward so throttling does not slow the timer.
-        local step = accumulator
+        accumulator = accumulator + dt
+        if accumulator < (1 / 30) then return end
+        dt = accumulator
         accumulator = 0
-        elapsed += step
+        elapsed = elapsed + dt
 
         local progress = math.clamp(elapsed / duration, 0, 1)
         local eased = 1 - (1 - progress) ^ 3
@@ -162,14 +148,7 @@ function Animation.Play(parent, options)
 
         if progress >= 1 then
             controller:Stop()
-            if type(options.OnComplete) == "function" then
-                task.spawn(function()
-                    local ok, err = pcall(options.OnComplete)
-                    if not ok then
-                        warn("[LoadingAnimation] OnComplete failed: " .. tostring(err))
-                    end
-                end)
-            end
+            if options.OnComplete then task.spawn(options.OnComplete) end
         end
     end)
 
